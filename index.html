@@ -32,7 +32,8 @@ button{border:0;border-radius:12px;padding:0 18px;font-weight:700;cursor:pointer
 <aside>
 <div class="brand"><div class="avatar">A</div><div><h1>Alex</h1><p class="sub">HR &amp; IT Helpdesk Agent</p></div></div>
 <span class="badge">Sample prototype • Demo data only</span>
-<p class="sub">Ask Alex about leave, holidays, payslips, onboarding, passwords, VPN/Wi-Fi, laptop requests, or raise a support ticket.</p>
+<p class="sub">Virtual HR + IT helpdesk: apply for internships/jobs, resume shortlisting, applicant verification, interview scheduling, plus leave, payslips, passwords, VPN/Wi-Fi and tickets. Agent does the repetitive bits; humans make final decisions.</p>
+<div class="panel"><h3>Applications</h3><div id="applications"><p class="empty">No applications yet. Try: “Apply for internship”.</p></div></div>
 <div class="panel"><h3>My tickets</h3><div id="tickets"><p class="empty">No tickets yet. Try: “Create a ticket for VPN not working”.</p></div></div>
 <div class="panel"><h3>Demo employee</h3><p class="sub">Vivek R • Engineering<br>Leave balance: 12 days<br>Manager: Demo Manager</p></div>
 </aside>
@@ -44,8 +45,37 @@ button{border:0;border-radius:12px;padding:0 18px;font-weight:700;cursor:pointer
 <p class="note">Voice uses your browser Web Speech API. Chrome works best. Sample data only — no real employee data is stored or sent.</p>
 </main></div>
 <script>
-const chat=document.getElementById('chat'),input=document.getElementById('input'),ticketsEl=document.getElementById('tickets');
-let ticketSeq=1001;const tickets=[];
+const chat=document.getElementById('chat'),input=document.getElementById('input'),ticketsEl=document.getElementById('tickets'),appsEl=document.getElementById('applications');
+let ticketSeq=1001,appSeq=5001,flow=null;const tickets=[],applications=[];
+const roles={
+'ai engineer intern':['python','machine learning','llm','prompt engineering','api','git'],
+'full stack intern':['javascript','html','css','react','node','api'],
+'data analyst intern':['python','sql','excel','pandas','statistics']};
+const sampleResumes=[
+{name:'Sample Candidate A',text:'Python machine learning LLM prompt engineering API Git projects'},
+{name:'Sample Candidate B',text:'HTML CSS JavaScript basics, MS Word, communication'},
+{name:'Sample Candidate C',text:'Python SQL pandas Excel statistics dashboards'}];
+const interviewSlots=['Tomorrow 10:00 AM IST (online)','Tomorrow 2:00 PM IST (online)','Day after tomorrow 11:00 AM IST (online)'];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderApps(){appsEl.innerHTML=applications.length?applications.map(a=>'<div class="ticket"><strong>'+esc(a.id)+'</strong> • '+esc(a.status)+'<br>'+esc(a.name)+' — '+esc(a.role)+(a.score!=null?'<br>Resume score: '+a.score+'%':'')+'</div>').join(''):'<p class="empty">No applications yet.</p>';}
+function lastApp(){return applications[0];}
+function scoreResume(text,role){const req=roles[role]||roles['ai engineer intern'];const lower=text.toLowerCase();const matched=req.filter(s=>lower.includes(s));const missing=req.filter(s=>!lower.includes(s));return{score:Math.round(matched.length/req.length*100),matched:matched,missing:missing};}
+function shortlistReport(name,text,role){const r=scoreResume(text,role);const ok=r.score>=50;return name+' → '+r.score+'% match for '+role+'\nResult: '+(ok?'✅ Shortlisted for human review':'❌ Not shortlisted in first sweep')+'\nMatched: '+(r.matched.join(', ')||'none')+'\nMissing: '+(r.missing.join(', ')||'none')+'\nNote: Agent does the first sweep only — a human makes the final decision.';}
+function recruitment(text){
+ const lower=text.toLowerCase().trim();
+ if(flow&&flow.step==='role'){const role=Object.keys(roles).find(r=>lower.includes(r.split(' ')[0])||lower.includes(r));if(!role)return 'Please pick a role: AI Engineer Intern, Full Stack Intern, or Data Analyst Intern.';flow.role=role;flow.step='name';return 'Great — '+role+'.\nWhat is your full name?';}
+ if(flow&&flow.step==='name'){flow.name=text.trim();flow.step='email';return 'Thanks '+flow.name+'. What is your email? (demo only, not stored anywhere)';}
+ if(flow&&flow.step==='email'){if(!text.includes('@'))return 'That email looks incomplete. Please type a valid email.';flow.email=text.trim();flow.step='skills';return 'What are your top skills? Example: Python, machine learning, API, Git';}
+ if(flow&&flow.step==='skills'){const app={id:'APP-'+(appSeq++),name:flow.name,email:flow.email,role:flow.role,skills:text.trim(),status:'Applied',score:null,verified:{email:'Pending',id:'Pending',education:'Pending'}};applications.unshift(app);flow=null;renderApps();const r=scoreResume(app.skills,app.role);app.score=r.score;app.status=r.score>=50?'Shortlisted (pending human review)':'Applied (pending human review)';renderApps();return '✅ Application submitted online!\nApplication ID: '+app.id+'\nRole: '+app.role+'\n\nResume first sweep:\n'+shortlistReport(app.name,app.skills,app.role)+'\n\nNext: say “verify applicant”, “send automation link”, or “schedule interview”.';}
+ if(flow&&flow.step==='slot'){const n=parseInt(lower,10);const slot=interviewSlots[n-1]||interviewSlots.find(s=>lower.includes(s.toLowerCase().slice(0,8)));if(!slot)return 'Pick a slot number 1, 2 or 3:\n'+interviewSlots.map((s,i)=>(i+1)+'. '+s).join('\n');flow=null;const app=lastApp();if(app)app.status='Interview scheduled';renderApps();return createTicket('Recruitment','Interview scheduled','Online interview confirmed for '+(app?app.id+' ('+app.name+')':'sample applicant')+' — '+slot+'. Calendar invite would be emailed in production (simulated).');}
+ if(lower.includes('apply')&&(lower.includes('internship')||lower.includes('job')||lower.includes('role'))){flow={step:'role'};return 'Welcome! Alex is your virtual HR. Open roles (sample):\n1. AI Engineer Intern\n2. Full Stack Intern\n3. Data Analyst Intern\nWhich role do you want to apply for?';}
+ if(lower.startsWith('shortlist my resume')){const body=text.split(':').slice(1).join(':').trim();const role=(lastApp()&&lastApp().role)||'ai engineer intern';return body?shortlistReport('Your resume',body,role):'Paste it like: Shortlist my resume: Python, SQL, API, Git...';}
+ if(lower.includes('shortlist')||lower.includes('resume')){const role=(lastApp()&&lastApp().role)||'ai engineer intern';return 'Resume shortlisting demo for '+role+' (sample resumes, keyword matching):\n\n'+sampleResumes.map(c=>shortlistReport(c.name,c.text,role)).join('\n\n')+'\n\nYou can also paste your own: “Shortlist my resume: <your skills/projects>”';}
+ if(lower.includes('verify applicant')||lower.includes('verification')){const app=lastApp();if(!app)return 'No application yet. Say “apply for internship” first.';app.verified={email:'✅ Verified (simulated OTP link)',id:'⏳ ID proof pending upload',education:'⏳ Education certificate pending'};app.status='Verification in progress';renderApps();return 'Applicant verification checklist for '+app.id+' ('+app.name+'):\n• Email: '+app.verified.email+'\n• Government ID: '+app.verified.id+'\n• Education: '+app.verified.education+'\nHuman HR confirms documents before any offer.';}
+ if(lower.includes('automation link')||lower.includes('assessment link')||lower.includes('next step')){const app=lastApp();if(!app)return 'No application yet. Say “apply for internship” first.';app.status='Automation link sent (simulated)';renderApps();return '📩 Automation / next-step link sent (simulated) to '+app.email+':\nhttps://demo.example.com/assessment/'+app.id.toLowerCase()+'\nCandidate completes the online assessment; Alex tracks completion and reminds automatically. No real email is sent in this demo.';}
+ if(lower.includes('schedule interview')||lower.includes('interview')){flow={step:'slot'};return 'Pick an online interview slot (sample):\n'+interviewSlots.map((s,i)=>(i+1)+'. '+s).join('\n')+'\nReply with 1, 2 or 3.';}
+ return null;
+}
 const sample={employee:'Vivek R',leaveBalance:12,holidays:['26 Jan — Republic Day','15 Aug — Independence Day','02 Oct — Gandhi Jayanti','25 Dec — Christmas'],salaryDate:'last working day of the month',onboardingDocs:['Government ID proof','Address proof','Education certificates','Bank details for payroll','Passport-size photo']};
 const intents=[
 {name:'leave_balance',keywords:['leave balance','how many leaves','remaining leave','leave left'],reply:()=>'You have '+sample.leaveBalance+' days of leave balance remaining (sample data). Say “apply leave” to start a request.'},
@@ -74,10 +104,10 @@ if(lower.includes('create ticket')||lower.includes('raise ticket')||lower.includ
  return{reply:()=>createTicket('General','Support request','Support team will review and update you.')};}
 let best=null,bestScore=0;for(const intent of intents){let s=0;for(const kw of intent.keywords)if(lower.includes(kw))s+=kw.split(' ').length+1;if(s>bestScore){bestScore=s;best=intent;}}
 return bestScore>0?best:null;}
-function handleUser(text,speakReply){const clean=text.trim();if(!clean)return;addMessage(clean,'user');const intent=detectIntent(clean);const reply=intent?intent.reply(clean):'I can help with leave, holidays, payslip, onboarding, password reset, VPN/Wi-Fi, laptop/software requests, and tickets. Try a quick action or say “talk to human”.';setTimeout(()=>addMessage(reply,'bot',speakReply),250);}
+function handleUser(text,speakReply){const clean=text.trim();if(!clean)return;addMessage(clean,'user');const rec=recruitment(clean);const intent=rec?null:detectIntent(clean);const reply=rec||(intent?intent.reply(clean):'I can help with internship/job applications, resume shortlisting, applicant verification, interview scheduling, leave, holidays, payslip, onboarding, password reset, VPN/Wi-Fi, laptop/software requests, and tickets. Try a quick action or say “talk to human”.');setTimeout(()=>addMessage(reply,'bot',speakReply),250);}
 document.getElementById('form').addEventListener('submit',e=>{e.preventDefault();handleUser(input.value,true);input.value='';});
-['What is my leave balance?','Apply leave','Show holidays','Payslip / salary date','Onboarding documents','Reset my password','VPN not working','Request a laptop','Create ticket for VPN','Ticket status','Talk to human'].forEach(q=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=q;b.onclick=()=>handleUser(q,true);document.getElementById('chips').appendChild(b);});
+['Apply for internship','Shortlist sample resumes','Verify applicant','Send automation link','Schedule interview','What is my leave balance?','Apply leave','Show holidays','Payslip / salary date','Onboarding documents','Reset my password','VPN not working','Request a laptop','Create ticket for VPN','Ticket status','Talk to human'].forEach(q=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=q;b.onclick=()=>handleUser(q,true);document.getElementById('chips').appendChild(b);});
 const mic=document.getElementById('mic');
 mic.onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){addMessage('Voice input not supported here. Please use Chrome or type.','bot',true);return;}const rec=new SR();rec.lang='en-IN';mic.classList.add('listening');mic.textContent='● Listening';rec.onresult=e=>{const t=e.results[0][0].transcript;handleUser(t,true);};rec.onerror=()=>addMessage('I could not hear that clearly. Try again or type.','bot',true);rec.onend=()=>{mic.classList.remove('listening');mic.textContent='🎤 Voice';};rec.start();};
-addMessage('Hi '+sample.employee+', I’m Alex — your HR & IT helpdesk agent.\nTry: “What is my leave balance?” or tap 🎤 Voice and speak.');
+addMessage('Hi '+sample.employee+', I’m Alex — your virtual HR & IT helpdesk agent.\nTry: “Apply for internship”, “Shortlist sample resumes”, or tap 🎤 Voice and speak.');
 </script></body></html>
